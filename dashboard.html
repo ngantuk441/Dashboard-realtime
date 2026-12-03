@@ -1,0 +1,134 @@
+<!doctype html>
+<html lang="id">
+
+<head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width,initial-scale=1">
+    <title>Smart Canting</title>
+    <script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
+    <style>
+        body {
+            margin: 0;
+            background: #f3f6fa;
+            color: #172033;
+            font-family: Arial, sans-serif
+        }
+
+        main {
+            max-width: 950px;
+            margin: 30px auto;
+            padding: 0 16px
+        }
+
+        .card {
+            background: white;
+            border-radius: 15px;
+            padding: 20px;
+            margin: 16px 0;
+            box-shadow: 0 4px 18px #18223012
+        }
+
+        .muted {
+            color: #667085
+        }
+
+        .big {
+            font-size: clamp(42px, 8vw, 68px);
+            font-weight: 700;
+            margin: 10px 0
+        }
+
+        .grid {
+            display: grid;
+            grid-template-columns: repeat(auto-fit, minmax(200px, 1fr));
+            gap: 14px
+        }
+
+        .value {
+            font-size: 25px;
+            font-weight: bold
+        }
+
+        .status {
+            display: inline-block;
+            padding: 7px 12px;
+            border-radius: 20px;
+            background: #e8f7ee;
+            color: #167342
+        }
+
+        .error {
+            background: #fff0f0;
+            color: #b42318
+        }
+
+        canvas {
+            width: 100%;
+            max-height: 360px
+        }
+    </style>
+</head>
+
+<body>
+    <main>
+        <h1>Smart Canting</h1>
+        <div class="muted">Monitoring suhu MAX6675 melalui XIAO ESP32C3 dan Firebase.</div>
+        <section class="card">
+            <div class="muted">Suhu terbaru</div>
+            <div class="big"><span id="tempC">--</span> °C</div>
+            <div class="muted"><span id="tempF">--</span> °F</div>
+            <p><span id="connection" class="status">Menghubungkan...</span></p>
+            <div class="muted">Pembaruan: <span id="updated">Belum ada data</span></div>
+        </section>
+        <section class="grid">
+            <div class="card">
+                <div class="muted">Status sensor</div>
+                <div class="value" id="sensorStatus">Menunggu</div>
+            </div>
+            <div class="card">
+                <div class="muted">Jumlah titik grafik</div>
+                <div class="value" id="sampleCount">0</div>
+            </div>
+        </section>
+        <section class="card">
+            <h3>Grafik suhu (30 data terakhir)</h3><canvas id="chart"></canvas>
+        </section>
+    </main>
+    <script type="module">
+        import { initializeApp } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-app.js";
+        import { getDatabase, ref, onValue } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-database.js";
+        const firebaseConfig = {
+            apiKey: "AIzaSyBm3vxHJn6JyCQI9QIlm4vdOckHcvfz8YU",
+            authDomain: "firecontrol-850e6.firebaseapp.com",
+            databaseURL: "https://firecontrol-850e6-default-rtdb.firebaseio.com",
+            projectId: "firecontrol-850e6",
+            storageBucket: "firecontrol-850e6.firebasestorage.app",
+            messagingSenderId: "1076236345062",
+            appId: "1:1076236345062:web:01dccef1dbcc8718326527",
+            measurementId: "G-8CGRSXM39F"
+        };
+        const db = getDatabase(initializeApp(firebaseConfig));
+        const $ = id => document.getElementById(id);
+        const chart = new Chart($("chart"), {
+            type: "line", data: { labels: [], datasets: [{ label: "Suhu (°C)", data: [], borderWidth: 2, tension: .25, pointRadius: 2 }] },
+            options: { responsive: true, maintainAspectRatio: false, scales: { x: { title: { display: true, text: "Waktu" } }, y: { title: { display: true, text: "Suhu (°C)" } } } }
+        });
+        onValue(ref(db, "smartCanting/latest"), snap => {
+            const x = snap.val(); if (!x) { $("connection").textContent = "Menunggu data sensor"; return; }
+            $("tempC").textContent = Number(x.temperatureC).toFixed(2);
+            $("tempF").textContent = Number(x.temperatureF).toFixed(2);
+            $("sensorStatus").textContent = x.status || "Data diterima";
+            $("updated").textContent = x.timestamp ? new Date(Number(x.timestamp) * 1000).toLocaleString("id-ID") : "Waktu tidak tersedia";
+            $("connection").textContent = "Firebase terhubung"; $("connection").className = "status";
+        }, err => { $("connection").textContent = "Firebase: " + err.message; $("connection").className = "status error"; });
+        onValue(ref(db, "smartCanting/history"), snap => {
+            const obj = snap.val() || {};
+            const rows = Object.values(obj).filter(x => x && Number.isFinite(Number(x.temperatureC)))
+                .sort((a, b) => Number(a.timestamp || 0) - Number(b.timestamp || 0)).slice(-30);
+            chart.data.labels = rows.map(x => x.timestamp ? new Date(Number(x.timestamp) * 1000).toLocaleTimeString("id-ID") : "-");
+            chart.data.datasets[0].data = rows.map(x => Number(x.temperatureC)); chart.update(); $("sampleCount").textContent = rows.length;
+        }, err => { $("connection").textContent = "Riwayat: " + err.message; $("connection").className = "status error"; });
+    </script>
+</body>
+
+</html>
